@@ -149,6 +149,8 @@ const textOf = (n: DomNode, hook?: Hook) =>
     .map((l) => l.replace(/[ \t\u00a0]+/g, " ").trim())
     .filter(Boolean)
     .join("\n");
+const QUESTION =
+  /(^|\s)question([-_](item|box|row|card|wrap|wrapper|block|container))?(\s|$)/i;
 const numberOf = (n: DomNode) => Number(/\d+/.exec(n.attrs.id ?? "")?.[0]);
 const isControl = (n: DomNode) =>
   ["select", "input", "textarea"].includes(n.tag) &&
@@ -188,23 +190,41 @@ export function parseInteractive(
   values: Record<string, unknown>,
   hint?: "reading" | "listening",
 ): ParsedTest | null {
-  const isQKeys = (v: unknown): v is Record<string, unknown> =>
-    !!v &&
-    typeof v === "object" &&
-    !Array.isArray(v) &&
-    Object.keys(v).length > 0 &&
-    Object.keys(v).every((k) => /^q\d+$/i.test(k));
-  const keyed = Object.values(values).filter(isQKeys);
-  const key = keyed
-    .filter((v) =>
-      Object.values(v).every(
-        (x) => typeof x === "string" || typeof x === "number",
-      ),
-    )
-    .sort((a, b) => Object.keys(b).length - Object.keys(a).length)[0] as
-    Record<string, string | number> | undefined;
-  const alt = keyed.find((v) => Object.values(v).every(Array.isArray)) as
-    Record<string, unknown[]> | undefined;
+  const isPlain = (v: unknown): v is Record<string, unknown> =>
+    !!v && typeof v === "object" && !Array.isArray(v);
+  const prim = (x: unknown) => typeof x === "string" || typeof x === "number";
+  const answerLike = (x: unknown) =>
+    prim(x) || (Array.isArray(x) && x.every(prim));
+  // keys are "q7" (preferred) or a bare "7"; both are stored as "q7"
+  const keyedBy = (name: RegExp) =>
+    Object.values(values)
+      .filter(isPlain)
+      .filter(
+        (v) =>
+          Object.keys(v).length > 0 &&
+          Object.keys(v).every((k) => name.test(k)),
+      )
+      .map(
+        (v) =>
+          Object.fromEntries(
+            Object.entries(v).map(([k, x]) => ["q" + k.replace(/\D/g, ""), x]),
+          ) as Record<string, unknown>,
+      );
+  let keyed = keyedBy(/^q\d+$/i);
+  if (!keyed.length) keyed = keyedBy(/^\d+$/);
+  const candidates = keyed
+    .filter((v) => Object.values(v).every(answerLike))
+    .sort(
+      (a, b) =>
+        Number(Object.values(b).some(prim)) -
+          Number(Object.values(a).some(prim)) ||
+        Object.keys(b).length - Object.keys(a).length,
+    );
+  const key = candidates[0] as
+    Record<string, string | number | unknown[]> | undefined;
+  const alt = keyed.find(
+    (v) => v !== key && Object.values(v).every(Array.isArray),
+  ) as Record<string, unknown[]> | undefined;
   if (!key) return null;
   const dom = parseDom(source);
   const all = [...walk(dom)];
@@ -252,19 +272,23 @@ export function parseInteractive(
       questions: DomNode[];
     };
     const groups: Group[] = [];
-    for (const holder of holders)
+    // Wrappers (<body>, <div class="qgroup">...) are searched too, so the layout may nest freely.
+    const collect = (holder: DomNode) => {
       for (const child of elements(holder)) {
-        if (hasClass(child, /qgroup|group-title/i))
+        const hasQuestion = [...walk(child)].some(isControl);
+        if (hasClass(child, /qgroup|group-title/i) && !hasQuestion)
           groups.push({ title: textOf(child), list: [], questions: [] });
-        else if (hasClass(child, /(^|\s)question(\s|$)/i)) {
+        else if (hasClass(child, QUESTION)) {
           if (!groups.length)
             groups.push({ title: "", list: [], questions: [] });
           groups[groups.length - 1].questions.push(child);
-        } else if (child.tag === "p" && groups.length) {
+        } else if (child.tag === "p" && groups.length && !hasQuestion) {
           const list = splitLetterList(child);
           if (list) groups[groups.length - 1].list = list;
-        }
+        } else if (hasQuestion) collect(child);
       }
+    };
+    for (const holder of holders) collect(holder);
     const out: ParsedGroup[] = [];
     for (const g of groups) {
       const instruction = g.title.replace(
@@ -283,6 +307,9 @@ export function parseInteractive(
         for (const c of controls) {
           const n = numberOf(c);
           const answerRaw = key["q" + n];
+          const firstAnswer = Array.isArray(answerRaw)
+            ? answerRaw[0]
+            : answerRaw;
           const extra = (alt?.["q" + n] ?? []).map(String);
           let paragraph: DomNode = q;
           for (let x = c.parent; x && x !== q; x = x.parent)
@@ -335,8 +362,8 @@ export function parseInteractive(
               options = selectValues.map((l) => ({ value: l, label: l }));
             }
           } else if (
-            typeof answerRaw === "string" &&
-            /^[A-Z]$/.test(answerRaw.trim()) &&
+            typeof firstAnswer === "string" &&
+            /^[A-Z]$/.test(firstAnswer.trim()) &&
             g.list.length
           ) {
             kind = "matching";
@@ -356,7 +383,14 @@ export function parseInteractive(
           )
             prompt = instruction.slice(0, 400) + " — " + prompt;
           let accepted =
-            answerRaw === undefined ? [] : [String(answerRaw), ...extra];
+            answerRaw === undefined
+              ? []
+              : [
+                  ...(Array.isArray(answerRaw) ? answerRaw : [answerRaw]).map(
+                    String,
+                  ),
+                  ...extra,
+                ];
           if (kind === "true_false_not_given" || kind === "yes_no_not_given")
             accepted = accepted.map((a) => normalizeTfng(a, kind));
           else if (kind === "choice" || kind === "matching")
