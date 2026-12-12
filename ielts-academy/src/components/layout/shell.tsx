@@ -332,13 +332,21 @@ export function Shell({
           );
         })}
         {me?.roles.some((role) => ["TEACHER", "ADMIN"].includes(role)) && (
-          <Link href="/teacher" className="bottom-nav-link">
+          <Link
+            href="/teacher"
+            className={`bottom-nav-link ${route === "/teacher" ? "active" : ""}`}
+            aria-current={route === "/teacher" ? "page" : undefined}
+          >
             <GraduationCap size={21} />
             <span>{t.teacher}</span>
           </Link>
         )}
         {me?.roles.includes("ADMIN") && (
-          <Link href="/admin" className={`bottom-nav-link ${route === "/admin" ? "active" : ""}`}>
+          <Link
+            href="/admin"
+            className={`bottom-nav-link ${route === "/admin" ? "active" : ""}`}
+            aria-current={route === "/admin" ? "page" : undefined}
+          >
             <Command size={21} />
             <span>{t.admin}</span>
           </Link>

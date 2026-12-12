@@ -107,7 +107,11 @@ beforeEach(async () => {
 });
 afterAll(async () => {
   await prisma?.$disconnect();
-  rmSync(directory, { recursive: true, force: true });
+  try {
+    rmSync(directory, { recursive: true, force: true });
+  } catch {
+    // Windows keeps the SQLite file locked until the worker exits; the OS temp dir is disposable.
+  }
   delete process.env.DATABASE_URL;
   delete process.env.APP_URL;
   delete process.env.PRIVATE_UPLOAD_DIR;
