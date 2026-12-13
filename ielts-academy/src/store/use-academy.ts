@@ -78,7 +78,7 @@ export const useAcademy = create<State>()(
         set((s) => ({
           rows: {
             ...s.rows,
-            [group]: s.rows[group].filter((r) => r.id !== id),
+            [group]: (s.rows[group] ?? []).filter((r) => r.id !== id),
           },
         })),
     }),

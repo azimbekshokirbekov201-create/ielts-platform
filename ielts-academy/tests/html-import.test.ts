@@ -157,6 +157,57 @@ describe("interactive exam pages (HTML questions + KEY object)", () => {
     expect(q[8]).toMatchObject({ kind: "matching", accepted: ["C"] });
     expect(q[8].options).toHaveLength(3);
   });
+  describe("tolerates common layout and key variations", () => {
+    const tf = `<select id="q1"><option value="">Select</option><option>TRUE</option><option>FALSE</option><option>NOT GIVEN</option></select>`;
+    const page = (
+      questions: string,
+      script: string,
+      passageAttr = ' data-p="1"',
+    ) =>
+      `<!DOCTYPE html><html><head><title>T</title></head><body>
+      <div class="passage-block"${passageAttr}><h2>P1</h2><p>text</p></div>
+      ${questions}<script>${script}</script></body></html>`;
+    const count = (html: string) => {
+      const t = parseHtmlTest(html);
+      return {
+        questions: t.parts.reduce((n, p) => n + p.groups.length, 0),
+        answers: t.parts
+          .flatMap((p) => p.groups)
+          .flatMap((g) => g.items)
+          .map((i) => i.accepted),
+      };
+    };
+    const flat = `<div class="qgroup-title">Questions 1</div><div class="question"><p>a</p>${tf}</div>`;
+    it("reads a single-part page without data-p attributes", () => {
+      expect(count(page(flat, `const KEY={q1:"TRUE"};`, ""))).toEqual({
+        questions: 1,
+        answers: [["TRUE"]],
+      });
+    });
+    it("finds questions nested inside group wrappers", () => {
+      const nested = `<div class="questions-block" data-p="1"><div class="qgroup"><div class="group-title">Questions 1</div><div class="question"><p>a</p>${tf}</div></div></div>`;
+      expect(count(page(nested, `const KEY={q1:"TRUE"};`)).questions).toBe(1);
+    });
+    it("accepts array answers, bare numeric and upper-case keys, Object.freeze", () => {
+      const two = `${flat}<div class="question"><p>b</p><input id="q2" type="text"></div>`;
+      expect(
+        count(page(two, `const KEY={q1:"TRUE", q2:["cat","dog"]};`)).answers,
+      ).toEqual([["TRUE"], ["cat", "dog"]]);
+      expect(count(page(flat, `const KEY={1:"TRUE"};`)).answers).toEqual([
+        ["TRUE"],
+      ]);
+      expect(count(page(flat, `const KEY={Q1:"TRUE"};`)).answers).toEqual([
+        ["TRUE"],
+      ]);
+      expect(
+        count(page(flat, `const KEY=Object.freeze({q1:"TRUE"});`)).answers,
+      ).toEqual([["TRUE"]]);
+    });
+    it("recognises question-item style class names", () => {
+      const variant = `<div class="qgroup-title">Questions 1</div><div class="question-item"><p>a</p>${tf}</div>`;
+      expect(count(page(variant, `const KEY={q1:"TRUE"};`)).questions).toBe(1);
+    });
+  });
   it("is not confused by pages that only use the literal format", () => {
     const t = parseHtmlTest(
       `<script>const SECTIONS = {1:[{type:'tfng',items:[{id:1,label:'a',answer:'T'}]}]};</script>`,

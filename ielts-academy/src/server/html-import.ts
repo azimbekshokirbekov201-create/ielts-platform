@@ -187,7 +187,7 @@ export function extractLiterals(source: string) {
   const values: Record<string, unknown> = {};
   const errors: Record<string, string> = {};
   const re =
-    /(?:\b(?:const|let|var)\s+|\bwindow\.)([A-Za-z_$][\w$]*)\s*=\s*(?=[{[])/g;
+    /(?:\b(?:const|let|var)\s+|\bwindow\.)([A-Za-z_$][\w$]*)\s*=\s*(?:Object\.freeze\(\s*)?(?=[{[])/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(source))) {
     const name = m[1];
